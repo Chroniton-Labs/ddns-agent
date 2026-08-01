@@ -1,0 +1,2 @@
+class InvalidProviderError(TypeError):
+    pass
