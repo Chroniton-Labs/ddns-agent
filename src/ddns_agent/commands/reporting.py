@@ -21,6 +21,7 @@ def log_outcomes(outcomes: list[SyncOutcome], *, dry_run: bool = False) -> int:
             "zone": outcome.zone,
             "name": outcome.name,
             "type": outcome.record_type.value,
+            **outcome.context,
         }
         if outcome.error is not None:
             failures += 1

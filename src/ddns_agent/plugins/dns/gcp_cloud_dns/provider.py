@@ -2,6 +2,9 @@ import asyncio
 from contextlib import contextmanager
 from typing import Any
 
+from collections.abc import Mapping
+
+from ddns_agent.plugins.context import provider_context
 from ddns_agent.plugins.dns.base import DNSRecord
 from ddns_agent.plugins.dns.gcp_cloud_dns.config import GcpCloudDnsConfig
 from ddns_agent.plugins.exceptions import (
@@ -23,6 +26,13 @@ class GcpCloudDnsProvider:
     def __init__(self, config: GcpCloudDnsConfig) -> None:
         self._config = config
         self._client: Any = None
+        self._auth_principal: str | None = None
+
+    def log_context(self) -> Mapping[str, object]:
+        return provider_context(
+            principal=self._auth_principal,
+            auth="credentials_file" if self._config.credentials_file else "adc",
+        )
 
     async def get_record(
         self, *, zone: str, name: str, record_type: str
@@ -107,6 +117,14 @@ class GcpCloudDnsProvider:
             raise ProviderConfigurationError(
                 f"GCP Cloud DNS credentials error: {exc}"
             ) from exc
+
+        # Cache the authenticated principal for log context. Service-account
+        # credentials (a key file, or ADC on GCE/GKE) expose the email; user ADC
+        # does not, so principal stays None and only the auth method is logged.
+        active = credentials if self._config.credentials_file else getattr(
+            self._client, "_credentials", None
+        )
+        self._auth_principal = getattr(active, "service_account_email", None)
 
         return self._client
 

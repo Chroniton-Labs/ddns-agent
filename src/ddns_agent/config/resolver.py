@@ -2,11 +2,16 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+import structlog
+
 from ddns_agent.config.errors import SecretResolutionError
+from ddns_agent.plugins.context import log_fields
 from ddns_agent.plugins.exceptions import ProviderError
 from ddns_agent.plugins.secrets.base import SecretsProvider
 
 _REFERENCE = re.compile(r"\$\{([^}]+)\}")
+
+logger = structlog.get_logger(__name__)
 
 
 class SecretResolver:
@@ -21,9 +26,11 @@ class SecretResolver:
         backends: Mapping[str, SecretsProvider],
         *,
         default: str,
+        types: Mapping[str, str] | None = None,
     ) -> None:
         self._backends = dict(backends)
         self._default = default
+        self._types = dict(types or {})
         self._cache: dict[tuple[str, str], str] = {}
 
     async def resolve(self, options: Mapping[str, Any]) -> dict[str, Any]:
@@ -71,6 +78,16 @@ class SecretResolver:
             raise SecretResolutionError(
                 f"reference ${{{reference}}} could not be resolved: {exc}"
             ) from exc
+
+        # Log the resolution (key only, never the value) with backend identity
+        # and any context the backend surfaces (e.g. a vault address/principal).
+        logger.debug(
+            "secret.resolved",
+            key=key,
+            **log_fields(
+                backend_name, self._types.get(backend_name, backend_name), backend
+            ),
+        )
 
         self._cache[cache_key] = value
         return value

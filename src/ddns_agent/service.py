@@ -1,10 +1,12 @@
 import asyncio
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
 import structlog
 
 from ddns_agent.domain.types import IPAddress, RecordType
+from ddns_agent.plugins.context import log_fields
 from ddns_agent.plugins.dns.base import DNSProvider, DNSRecord
 from ddns_agent.plugins.exceptions import ProviderError, ProviderTemporaryError
 from ddns_agent.plugins.ip.base import IPProvider
@@ -32,6 +34,7 @@ class RecordBinding:
     record_type: RecordType
     ttl: int
     provider_name: str
+    backend: str
     dns_provider: DNSProvider
 
 
@@ -73,6 +76,7 @@ class SyncOutcome:
     changed: bool
     error: Exception | None = None
     from_cache: bool = False
+    context: Mapping[str, object] = field(default_factory=dict)
 
 
 async def sync_once(
@@ -164,6 +168,12 @@ async def _reconcile(
             changed=changed,
             error=error,
             from_cache=from_cache,
+            # Computed per return so a provider's context (e.g. the GCP principal,
+            # known only once its client has authenticated) is as complete as
+            # possible by the time the outcome is built.
+            context=log_fields(
+                binding.provider_name, binding.backend, binding.dns_provider
+            ),
         )
 
     if discovery_error is not None:

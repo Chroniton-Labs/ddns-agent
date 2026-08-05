@@ -13,5 +13,6 @@ def create_ip_provider_registry() -> ProviderRegistry[IPProvider]:
         builtins={
             "ipify": BuiltinPlugin("ddns_agent.plugins.ip.ipify", "PLUGIN"),
             "echoip": BuiltinPlugin("ddns_agent.plugins.ip.echoip", "PLUGIN"),
+            "ipinfo": BuiltinPlugin("ddns_agent.plugins.ip.ipinfo", "PLUGIN"),
         },
     )

@@ -2,18 +2,26 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from ipaddress import IPv4Address, IPv6Address, ip_address
-from typing import TypeVar, cast
+from typing import NamedTuple, TypeVar, cast
 
 import structlog
 
 from ddns_agent.domain.types import DiscoveryPolicy
+from ddns_agent.plugins.context import log_fields
 from ddns_agent.plugins.exceptions import ProviderError, ProviderTemporaryError
 from ddns_agent.plugins.ip.base import IPProvider
 
 _Address = TypeVar("_Address", IPv4Address, IPv6Address)
-_NamedProvider = tuple[str, IPProvider]
 
 logger = structlog.get_logger(__name__)
+
+
+class IPSource(NamedTuple):
+    """One named, ranked IP provider instance plus its backend type."""
+
+    name: str
+    backend: str
+    provider: IPProvider
 
 
 def default_quorum(provider_count: int) -> int:
@@ -31,7 +39,7 @@ def default_quorum(provider_count: int) -> int:
 class FamilyPlan:
     """Ranked providers and resolution policy for one address family."""
 
-    providers: tuple[_NamedProvider, ...] = ()
+    providers: tuple[IPSource, ...] = ()
     policy: DiscoveryPolicy = DiscoveryPolicy.PRIORITY
     minimum_responses: int | None = None  # None -> default_quorum(len(providers))
 
@@ -79,26 +87,22 @@ class MultiSourceIPProvider:
 
     async def _query(
         self,
-        name: str,
-        provider: IPProvider,
+        source: IPSource,
         accessor: Callable[[IPProvider], Awaitable[_Address | None]],
         family: str,
     ) -> tuple[str, _Address | None, ProviderError | None]:
+        fields = log_fields(source.name, source.backend, source.provider)
         try:
-            address = await accessor(provider)
+            address = await accessor(source.provider)
         except ProviderError as exc:
-            logger.warning(
-                "ip.provider_failed", family=family, provider=name, error=str(exc)
-            )
-            return name, None, exc
+            logger.warning("ip.provider_failed", family=family, error=str(exc), **fields)
+            return source.name, None, exc
 
         if address is None:
-            logger.debug("ip.no_address", family=family, provider=name)
+            logger.debug("ip.no_address", family=family, **fields)
         else:
-            logger.debug(
-                "ip.resolved", family=family, provider=name, address=str(address)
-            )
-        return name, address, None
+            logger.debug("ip.resolved", family=family, address=str(address), **fields)
+        return source.name, address, None
 
     async def _priority(
         self,
@@ -109,8 +113,8 @@ class MultiSourceIPProvider:
         errors = 0
         answered = False
 
-        for name, provider in plan.providers:
-            _, address, error = await self._query(name, provider, accessor, family)
+        for source in plan.providers:
+            _, address, error = await self._query(source, accessor, family)
             if error is not None:
                 errors += 1
                 continue
@@ -120,8 +124,8 @@ class MultiSourceIPProvider:
                     "ip.selected",
                     family=family,
                     policy="priority",
-                    provider=name,
                     address=str(address),
+                    **log_fields(source.name, source.backend, source.provider),
                 )
                 return address
 
@@ -138,10 +142,7 @@ class MultiSourceIPProvider:
         family: str,
     ) -> _Address | None:
         results = await asyncio.gather(
-            *(
-                self._query(name, provider, accessor, family)
-                for name, provider in plan.providers
-            )
+            *(self._query(source, accessor, family) for source in plan.providers)
         )
 
         tally: dict[str, list[str]] = {}
@@ -180,7 +181,7 @@ class MultiSourceIPProvider:
 
     async def close(self) -> None:
         seen: set[int] = set()
-        for _, provider in (*self._ipv4.providers, *self._ipv6.providers):
-            if id(provider) not in seen:  # one provider may serve both families
-                seen.add(id(provider))
-                await provider.close()
+        for source in (*self._ipv4.providers, *self._ipv6.providers):
+            if id(source.provider) not in seen:  # one provider may serve both families
+                seen.add(id(source.provider))
+                await source.provider.close()

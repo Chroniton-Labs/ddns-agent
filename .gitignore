@@ -129,4 +129,5 @@ dmypy.json
 
 
 # superpowers skill
-docs/superpowers//config.toml
+docs/superpowers/
+/config.toml

@@ -5,7 +5,7 @@ from ddns_agent.config.models import Config, FamilyDiscovery, ProviderInstance
 from ddns_agent.config.resolver import SecretResolver
 from ddns_agent.plugins.dns.registry import create_dns_provider_registry
 from ddns_agent.plugins.ip.base import IPProvider
-from ddns_agent.plugins.ip.discovery import FamilyPlan, MultiSourceIPProvider
+from ddns_agent.plugins.ip.discovery import FamilyPlan, IPSource, MultiSourceIPProvider
 from ddns_agent.plugins.ip.registry import create_ip_provider_registry
 from ddns_agent.plugins.registry import ProviderRegistry
 from ddns_agent.plugins.secrets.base import SecretsProvider
@@ -33,9 +33,10 @@ async def build_runtime(config: Config) -> Runtime:
         create_dns_provider_registry(), config.dns_providers, resolver
     )
 
+    ip_backends = {name: inst.type for name, inst in config.ip_providers.items()}
     ip_provider = MultiSourceIPProvider(
-        ipv4=_family_plan(config.ip_discovery.ipv4, ip_instances),
-        ipv6=_family_plan(config.ip_discovery.ipv6, ip_instances),
+        ipv4=_family_plan(config.ip_discovery.ipv4, ip_instances, ip_backends),
+        ipv6=_family_plan(config.ip_discovery.ipv6, ip_instances, ip_backends),
     )
 
     records = tuple(
@@ -45,6 +46,7 @@ async def build_runtime(config: Config) -> Runtime:
             record_type=record.type,
             ttl=record.ttl,
             provider_name=record.dns_provider,
+            backend=config.dns_providers[record.dns_provider].type,
             dns_provider=dns_instances[record.dns_provider],
         )
         for record in config.records
@@ -80,12 +82,15 @@ async def _build_instances(
 def _family_plan(
     discovery: FamilyDiscovery | None,
     instances: Mapping[str, IPProvider],
+    backends: Mapping[str, str],
 ) -> FamilyPlan:
     # Referenced names are validated against ip_providers by Config, so lookups
     # here cannot miss.
     if discovery is None:
         return FamilyPlan()
-    providers = tuple((name, instances[name]) for name in discovery.providers)
+    providers = tuple(
+        IPSource(name, backends[name], instances[name]) for name in discovery.providers
+    )
     return FamilyPlan(
         providers=providers,
         policy=discovery.policy,
@@ -99,18 +104,21 @@ async def _build_secret_resolver(config: Config) -> SecretResolver:
     # Phase 1: root backends — a default env instance, plus any configured
     # env/dotenv/file (which need only paths, never a secret).
     backends: dict[str, SecretsProvider] = {"env": secrets.create("env", {})}
+    types: dict[str, str] = {"env": "env"}
     for name, inst in config.secrets_providers.items():
         if inst.type in _ROOT_BACKENDS:
             backends[name] = secrets.create(inst.type, inst.options)
+            types[name] = inst.type
 
     # Phase 2: credentialed backends (vault, aws, ...). Resolve THEIR options
     # against the roots only, so e.g. token = "${env:VAULT_TOKEN}" works, while a
     # reference to another credentialed backend fails cleanly (it isn't in the
     # bootstrap resolver).
-    bootstrap = SecretResolver(backends, default="env")
+    bootstrap = SecretResolver(backends, default="env", types=types)
     for name, inst in config.secrets_providers.items():
         if inst.type not in _ROOT_BACKENDS:
             options = await bootstrap.resolve(inst.options)
             backends[name] = secrets.create(inst.type, options)
+            types[name] = inst.type
 
-    return SecretResolver(backends, default="env")
+    return SecretResolver(backends, default="env", types=types)
