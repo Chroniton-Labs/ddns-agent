@@ -4,7 +4,7 @@ import aiohttp
 
 from ddns_agent.domain.types import IPAddressT
 from ddns_agent.metadata import USER_AGENT
-from ddns_agent.plugins.exceptions import ProviderResponseError
+from ddns_agent.plugins.exceptions import ProviderResponseError, ProviderTemporaryError
 from ddns_agent.plugins.ip.ipify.config import IpifyConfig
 
 DEFAULT_IPV4_URL = "https://api.ipify.org?format=json"
@@ -82,20 +82,21 @@ class IpifyProvider:
 
         return self._session
 
-    async def _get_ip(self, url: str, expected_type: type[IPAddressT]) -> IPAddressT:
+    async def _get_ip(self, url: str, expected_type: type[IPAddressT]) -> IPAddressT | None:
         self._ensure_open()
         session = self._get_session()
 
         try:
             async with session.get(url) as response:
                 payload = await response.json()
-        except Exception as e:
-            pass
+        except aiohttp.ClientConnectorError:
+            # This family is not reachable from this host (e.g. no IPv6): a
+            # legitimate "no address", not a failure.
+            return None
+        except (aiohttp.ClientError, TimeoutError) as exc:
+            raise ProviderTemporaryError("ipify request failed") from exc
 
-        try:
-            raw_addr = payload.get("ip")
-        except Exception as e:
-            pass
+        raw_addr = payload.get("ip")
 
         try:
             addr = ip_address(raw_addr)

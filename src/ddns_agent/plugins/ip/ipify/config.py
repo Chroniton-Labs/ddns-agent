@@ -6,3 +6,5 @@ class IpifyConfig(BaseModel):
         extra="forbid",
         frozen=True,
     )
+
+    timeout_seconds: float = 10.0

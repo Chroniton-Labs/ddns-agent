@@ -1,5 +1,8 @@
+from ddns_agent.errors import DDNSAgentError
+
+
 # Plugin Errors
-class PluginError(RuntimeError):
+class PluginError(DDNSAgentError):
     pass
 
 
@@ -27,7 +30,7 @@ class PluginCreationError(PluginError):
     pass
 
 # Provider Errors
-class ProviderError(RuntimeError):
+class ProviderError(DDNSAgentError):
     """Base exception for provider failures."""
 
 
@@ -41,3 +44,7 @@ class ProviderResponseError(ProviderError):
 
 class ProviderConfigurationError(ProviderError):
     """The provider configuration is invalid."""
+
+
+class SecretNotFoundError(ProviderError):
+    """A requested secret does not exist in the backend."""

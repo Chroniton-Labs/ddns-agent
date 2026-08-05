@@ -12,5 +12,6 @@ def create_ip_provider_registry() -> ProviderRegistry[IPProvider]:
         validate_provider=validate_ip_provider,
         builtins={
             "ipify": BuiltinPlugin("ddns_agent.plugins.ip.ipify", "PLUGIN"),
+            "echoip": BuiltinPlugin("ddns_agent.plugins.ip.echoip", "PLUGIN"),
         },
     )

@@ -1,3 +1,6 @@
+import inspect
+from typing import cast
+
 from ddns_agent.plugins.dns.base import DNSProvider
 from ddns_agent.plugins.validation import InvalidProviderError
 

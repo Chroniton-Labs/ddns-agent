@@ -15,6 +15,7 @@ from ddns_agent.plugins.exceptions import (
     PluginCreationError,
     PluginError,
     PluginNotFoundError,
+    ProviderError,
 )
 from ddns_agent.plugins.registry_types import (
     BuiltinPlugin,
@@ -225,6 +226,8 @@ class ProviderRegistry(Generic[ProviderT]):
 
         try:
             candidate = plugin.create(config)
+        except ProviderError:
+            raise  # a provider that self-diagnoses keeps its specific error
         except Exception as exc:
             raise PluginCreationError(
                 f"Failed to create {self._kind} plugin {name!r}"

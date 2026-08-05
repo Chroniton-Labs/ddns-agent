@@ -123,3 +123,10 @@ venv.bak/
 .mypy_cache/
 .dmypy.json
 dmypy.json
+
+# Bypass typical secrets gitignore for our secrets plugin module
+!/src/ddns_agent/plugins/secrets/
+
+
+# superpowers skill
+docs/superpowers//config.toml
